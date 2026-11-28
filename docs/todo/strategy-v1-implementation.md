@@ -16,6 +16,7 @@ Implement the active signal, order, and position specifications as DDD domain po
 ## Signal stage
 
 - **IN PROGRESS** — config, immutable contracts, MT5/zone adapters, M15 trend, `pandas-ta` RSI, DEMA Zero Lag MACD confirmations, UTC/Pandera checks, and closed-candle filtering exist.
+- **DONE:** The signal runner reads configured `ranges.csv` and derives the UTC interval from 00:00 on the first zone date through 23:59:59.999999 on the last zone date, including intervening days. It reports the source path, active-zone count, and inclusive interval.
 - Remaining: tick-driven reversal/pullback lifecycle, startup state, per-zone overlap edge use, strict confirmation/expiry ordering, concrete signal service, and real-tick replay.
 - Implement user-confirmed rules: exit outranks same-candle MACD; reversal cancels when a closed M5 bar is strictly more than $1 outside either zone boundary; unconfirmed pullback cancels on leaving the zone; only closed indicators are used; pullback return must occur in the five M5 bars after the breakout close (10:00 break permits return through the 10:25 candle, before 10:30); confirmation gets a separate five-M5 window; overlap interiors are ineligible.
 - Acceptance: deterministic boundary tests plus a replay over matching ticks, MT5 M5/M15 bars, and that date's zones; preserve hashes and output counts.
@@ -35,6 +36,7 @@ Implement the active signal, order, and position specifications as DDD domain po
 
 ## End-to-end and parity
 
-- Artifact store and MT5 market-data/zone adapters exist. Implement snapshot ingress, three concrete application services, and a replay CLI.
+- **DONE:** Provide separate `generate-signals`, `generate-orders`, and `manage-position` runners plus `validate-config`. Completed-stage manifests archive result contracts, input files, named artifacts, predecessor and next-stage paths; latest pointers update atomically and validate the archived manifest hash. Order and position runners load the latest predecessor by default; the position runner writes a manifest and reports every file path. The data root is `DLF_DATA_ROOT/strategy-v1/` (project `data/strategy-v1/` by default).
+- Remaining: implement signal generation over the zone-date interval and produce its `signals`, `state`, and `rejections` artifacts/manifest; implement order generation from the latest signal manifest; complete snapshot ingress, replay CLI, and report views.
 - Run all three services in sequence on real data with a versioned config and captured provenance. Report sample, trade, costs, and uncertainty; a one-day sample does not establish profitability.
 - Native MT5 compilation, matched event traces, full field-level Python/EA parity, and live readiness are separate gates; do not claim them from Python replay.

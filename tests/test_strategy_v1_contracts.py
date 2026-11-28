@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from application.strategy_v1.contracts import ArtifactReference, StrategySnapshot
+from application.use_cases.strategy_v1.contracts import ArtifactReference, StrategySnapshot
 
 
 def artifact(name: str) -> ArtifactReference:

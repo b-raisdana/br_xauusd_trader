@@ -46,10 +46,17 @@ The repository checker uses only the standard library, checks navigation links, 
 ## Execution boundaries
 
 ```powershell
-python -m application.xauusd_trading_strategy_1_vector --help
+xauusd-generate-signals --zones "$env:DLF_DATA_ROOT\ranges.csv"
+xauusd-generate-orders --help
+xauusd-manage-position
+xauusd-validate-config --config strategy-v1.json
 ```
 
-Use an editable installation or set `PYTHONPATH` to `src` for module discovery. The CLI acquires broker data unless both `--ticks-input` and `--candles-input` are supplied; inspect options before running. Signals-only is default; `--execution-config` supplies explicit offline replay economics. `--no-backtest` skips reporting. Never invoke live enablement as validation. Native compilation requires MetaEditor and the platform Trade include; Python checks do not establish native compilation.
+Install the project with `python -m pip install -e .` to expose the three stage runners and combined `xauusd-strategy`; the distribution includes `br_pre_commit`, required by runtime DataFrame validation decorators. The default data root is the project `data/` directory, configurable through `DLF_DATA_ROOT`; all strategy pipeline files go under `<data-root>/strategy-v1/`. To run from source at the repository root, set `$env:PYTHONPATH = "$PWD\src;$PWD"`, then use `python -m presentation.cli.generate_signals`, `python -m presentation.cli.generate_orders`, or `python -m presentation.cli.manage_position`.
+
+Signal generation reads `ranges.csv` (default `$DLF_DATA_ROOT/ranges.csv`) and computes the inclusive UTC window from midnight on the first zone date through `23:59:59.999999` on the last zone date, including intervening dates. Pass `--zones path.csv` to select another file under the configured data root. The runner reports the zone path, active-zone count, and date window. Its full signal use case is still incomplete, so it does not yet write signal artifacts or a signal manifest.
+
+Order generation accepts `--manifest path.json` or reads the latest signal manifest. Position management accepts the same override or reads the latest order manifest. Manifests are archived under `data/strategy-v1/manifests/<stage>/<UTC timestamp>-<id>.json`; each stage also atomically updates `data/strategy-v1/manifests/<stage>/latest.json`. A completed manifest records the consumed predecessor, next-stage manifest path, result contract, input files, and named output artifacts. Signal output names are `signals`, `state`, and `rejections`; position output names are `positions`, `realized_results`, and `state`. Position artifacts are written under `data/strategy-v1/artifacts/position_management/<run_id>/`. On success, the runner prints the consumed manifest, every generated file name and path, the new manifest path, its latest pointer, and the next stage's manifest path; JSON output includes these paths with the result. `xauusd-validate-config [--config path.json]` validates config or prints defaults. Position management does not submit broker orders. Snapshot ingress, signal/order use cases, and full replay remain incomplete. Native compilation requires MetaEditor and the platform Trade include; Python commands do not establish native compilation.
 
 ## Search and skills
 

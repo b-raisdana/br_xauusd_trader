@@ -4,14 +4,20 @@ from typing import Literal, Protocol
 
 import pandas as pd
 
+from application.use_cases.strategy_v1.contracts import (
+    ArtifactReference,
+    OrderResult,
+    PositionResult,
+    SignalResult,
+    StrategyContext,
+    StrategySnapshot,
+)
+from application.use_cases.strategy_v1.risk_models import Mt5RiskSnapshot
 from br_pre_commit import pandera_validate
 from domain.schemas.common.ohlcv import MultiTimeframeTicksSpreadOHLC
 from domain.schemas.tick import Tick
 from domain.schemas.xau_usd.zones import StrategyZoneRows
 from helper.importer import pt
-
-from .contracts import ArtifactReference
-from .risk_models import Mt5RiskSnapshot
 
 
 class ArtifactStore(Protocol):
@@ -53,3 +59,19 @@ class RiskCalculationSource(Protocol):
     ) -> float: ...
 
     def margin_per_lot(self, symbol: str, direction: Literal["buy", "sell"], entry: float) -> float: ...
+
+
+class SignalStage(Protocol):
+    def execute(self, incoming: StrategyContext | PositionResult) -> SignalResult: ...
+
+
+class OrderStage(Protocol):
+    def execute(self, incoming: SignalResult) -> OrderResult: ...
+
+
+class PositionStage(Protocol):
+    def execute(self, incoming: OrderResult) -> PositionResult: ...
+
+
+class SnapshotIngress(Protocol):
+    def append_snapshot(self, previous: PositionResult, snapshot: StrategySnapshot) -> PositionResult: ...

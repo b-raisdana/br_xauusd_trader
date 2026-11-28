@@ -3,7 +3,7 @@ from typing import Literal
 
 import MetaTrader5 as mt5
 
-from application.strategy_v1.risk_models import Mt5RiskSnapshot
+from application.use_cases.strategy_v1.risk_models import Mt5RiskSnapshot
 
 
 class Mt5RiskCalculator:

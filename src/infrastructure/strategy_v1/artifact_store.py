@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pandas as pd
 
-from application.strategy_v1.contracts import ArtifactReference
+from application.use_cases.strategy_v1.contracts import ArtifactReference
 from br_pre_commit import pandera_validate
 
 

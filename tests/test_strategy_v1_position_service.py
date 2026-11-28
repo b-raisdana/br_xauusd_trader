@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from application.strategy_v1.contracts import ArtifactReference, OrderResult, StrategySnapshot
-from application.strategy_v1.position_service import PositionStageService, position_state_frame
+from application.use_cases.strategy_v1.contracts import ArtifactReference, OrderResult, StrategySnapshot
+from application.use_cases.strategy_v1.position_service import PositionStageService, position_state_frame
 from domain.xau_usd.strategy_v1 import PositionState, PositionStatus
 
 

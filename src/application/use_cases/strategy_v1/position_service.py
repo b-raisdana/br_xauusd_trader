@@ -2,6 +2,7 @@ from datetime import datetime
 
 import pandas as pd
 
+from application.ports.strategy_v1 import ArtifactStore
 from br_pre_commit import pandera_validate
 from domain.schemas.xau_usd.strategy_v1 import (
     BrokerCalendarRows,
@@ -23,7 +24,6 @@ from domain.xau_usd.strategy_v1.config import StrategyV1Config
 from helper.importer import pt
 
 from .contracts import OrderResult, PositionResult
-from .ports import ArtifactStore
 
 
 class PositionStageService:

@@ -23,7 +23,7 @@ StrategyContext (bootstrap) → سیگنال → SignalResult → سفارش/ا�
 
 ## مرزهای DDD و SOA
 
-Domain در `src/domain/xau_usd/strategy_v1/` قوانین و محاسبات قطعی pandas را نگه می‌دارد؛ Application در `src/application/strategy_v1/` قراردادهای نسخه‌دار و سرویس‌های تک‌ورودی/تک‌خروجی را تعریف می‌کند؛ Infrastructure adapterهای MT5، ذخیره‌سازی artifact و اجرای broker را پیاده می‌کند؛ Presentation فقط ورودی/خروجی و اجرای سرویس‌ها را مدیریت می‌کند. سرویس‌ها می‌توانند فعلاً در یک process اجرا شوند، اما وابستگی‌ها و قراردادها از هم جدا می‌مانند.
+لایهٔ Domain در `src/domain/xau_usd/strategy_v1/` قوانین و محاسبات قطعی pandas را نگه می‌دارد؛ Application در `src/application/use_cases/strategy_v1/` قراردادهای نسخه‌دار و سرویس‌های تک‌ورودی/تک‌خروجی را تعریف می‌کند؛ Infrastructure adapterهای MT5، ذخیره‌سازی artifact و اجرای broker را پیاده می‌کند؛ Presentation فقط ورودی/خروجی و اجرای سرویس‌ها را مدیریت می‌کند. سرویس‌ها می‌توانند فعلاً در یک process اجرا شوند، اما وابستگی‌ها و قراردادها از هم جدا می‌مانند.
 
 ## اصول محاسبات و انتقال داده
 

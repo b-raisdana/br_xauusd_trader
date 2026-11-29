@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from pandera import typing as pt
 from pandera.typing import Series
 
 from br_pre_commit import pandera_validate
 from domain.schemas.common.base_dataframe import TickMultiBrokerSymbolTimeseries
-from helper.importer import pt
 
 
 class Tick(TickMultiBrokerSymbolTimeseries):

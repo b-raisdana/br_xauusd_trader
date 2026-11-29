@@ -1,8 +1,8 @@
 import pandas as pd
+from pandera import typing as pt
 
 from br_pre_commit import pandera_validate
 from domain.schemas.xau_usd.strategy_v1 import IndicatorConfirmationResult
-from helper.importer import pt
 
 from .config import StrategyV1Config
 from .indicators import rsi, zero_lag_macd

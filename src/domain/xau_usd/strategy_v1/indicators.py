@@ -1,9 +1,9 @@
 import pandas as pd
 import pandas_ta as ta
+from pandera import typing as pt
 
 from br_pre_commit import pandera_validate
 from domain.schemas.xau_usd.strategy_v1 import ZeroLagMacdResult
-from helper.importer import pt
 
 from ._time_index import utc_times
 from .config import StrategyV1Config

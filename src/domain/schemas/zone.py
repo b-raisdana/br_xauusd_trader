@@ -1,7 +1,7 @@
 from pandera import Field
+from pandera import typing as pt
 
 from domain.schemas.common.base_dataframe import MultiTimeframeTimeseries
-from helper.importer import pt
 
 
 class Zone(MultiTimeframeTimeseries):

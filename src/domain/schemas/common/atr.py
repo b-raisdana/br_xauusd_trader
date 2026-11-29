@@ -1,8 +1,8 @@
+import pandera.pandas as pa
 from pandera import typing as pt
 
 from domain.schemas.common.base_dataframe import MultiTimeframe, Timeseries
 from domain.schemas.common.ohlcv import OHLCV
-from helper.importer import pa
 
 
 class ATR(Timeseries):

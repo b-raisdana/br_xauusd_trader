@@ -4,9 +4,10 @@ from math import isfinite
 from numbers import Real
 from typing import Literal
 
+from pandera import typing as pt
+
 from br_pre_commit import pandera_validate
 from domain.schemas.xau_usd.zones import StrategyZoneRows
-from helper.importer import pt
 
 from .config import StrategyV1Config
 from .risk import stop_loss_distance_usd

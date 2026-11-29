@@ -1,9 +1,10 @@
 from typing import TypeVar
 
 import pandas as pd
+import pandera.pandas as pa
+import pandera.typing as pt
 
 from br_pre_commit import pandera_validate
-from helper.importer import pa, pt
 
 
 class Timeseries(pa.DataFrameModel):

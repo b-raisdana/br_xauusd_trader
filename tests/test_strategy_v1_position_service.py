@@ -4,6 +4,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from application.contracts.strategy_v1_position import position_state_frame
 from application.use_cases.strategy_v1.contracts import (
     ArtifactReference,
     LimitIntent,
@@ -12,7 +13,7 @@ from application.use_cases.strategy_v1.contracts import (
     StrategySnapshot,
 )
 from application.use_cases.strategy_v1.ingress import StrategySnapshotIngress
-from application.use_cases.strategy_v1.position_service import PositionStageService, position_state_frame
+from application.use_cases.strategy_v1.position_service import PositionStageService
 from application.use_cases.strategy_v1.stages import OrderStageService
 from domain.xau_usd.strategy_v1 import PositionState, PositionStatus
 from infrastructure.strategy_v1.zone_source import CsvZoneSource

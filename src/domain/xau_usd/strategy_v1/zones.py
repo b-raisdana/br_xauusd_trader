@@ -1,8 +1,8 @@
 import pandas as pd
+from pandera import typing as pt
 
 from br_pre_commit import pandera_validate
 from domain.schemas.xau_usd.zones import StrategyZoneRows
-from helper.importer import pt
 
 
 @pandera_validate

@@ -8,7 +8,6 @@ from domain.xau_usd.strategy_v1 import PositionState
 from helper.importer import pt
 
 
-
 @pandera_validate
 def position_state_frame(
     state: PositionState,

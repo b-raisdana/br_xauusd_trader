@@ -5,7 +5,6 @@ import pandas as pd
 from pandera.typing import Series
 
 from br_pre_commit import pandera_validate
-from config import app_config
 from domain.schemas.common.base_dataframe import TickMultiBrokerSymbolTimeseries
 from helper.importer import pt
 
@@ -31,8 +30,8 @@ class Tick(TickMultiBrokerSymbolTimeseries):
         broker: str | None = None,
         # date_index_freq: str = "1s",
     ) -> pt.DataFrame[Tick]:
-        broker = broker if broker else app_config.default_broker
-        symbol = symbol if symbol else app_config.default_symbol
+        if symbol is None or broker is None:
+            raise ValueError("symbol and broker are required to identify tick data")
         df = pd.DataFrame(data)
 
         df.insert(0, "symbol", symbol)

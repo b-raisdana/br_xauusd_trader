@@ -43,20 +43,29 @@ Pytest markers and xdist defaults are in `pyproject.toml`. Unmarked tests defaul
 
 The repository checker uses only the standard library, checks navigation links, package paths, skill mirrors and workflow alignment, and does not initialize MT5. Its isolated regression tests run with `python -m unittest discover -s scripts/tests`.
 
-## Execution boundaries
+## Strategy v1 replay
+
+From the repository root, activate the Python 3.12 strategy environment and set `$env:PYTHONPATH = "$PWD\src;$PWD"` for source execution. Alternatively install the project with `python -m pip install -e .` and use `xauusd-strategy` in place of `python -m presentation.cli.strategy_v1`.
 
 ```powershell
-xauusd-generate-signals --zones "$env:DLF_DATA_ROOT\ranges.csv"
-xauusd-generate-orders --help
-xauusd-manage-position
-xauusd-validate-config --config strategy-v1.json
+python -m pytest -q -n 0 tests/test_strategy_v1_candidates.py tests/test_strategy_v1_replay.py
+python -m presentation.cli.strategy_v1 replay data/replay/initial.json data/replay/next.json
 ```
 
-Install the project with `python -m pip install -e .` to expose the three stage runners and combined `xauusd-strategy`; the distribution includes `br_pre_commit`, required by runtime DataFrame validation decorators. The default data root is the project `data/` directory, configurable through `DLF_DATA_ROOT`; all strategy pipeline files go under `<data-root>/strategy-v1/`. To run from source at the repository root, set `$env:PYTHONPATH = "$PWD\src;$PWD"`, then use `python -m presentation.cli.generate_signals`, `python -m presentation.cli.generate_orders`, or `python -m presentation.cli.manage_position`.
+Replay processes one or more snapshot descriptors in strictly increasing UTC `as_of` order. Supply `startup_at` in the first descriptor. Each snapshot provides `symbol`, `broker`, cumulative ordered `ticks`, separate `candles_m5` and `candles_m15` Parquet paths with UTC nanosecond open times and indicator warm-up, and a `zones` CSV path. Use optional `config` for nondefault strategy settings and keep it fixed throughout the run. Paths are relative to the descriptor or absolute under `DLF_DATA_ROOT` (default `data/`). Preserve duplicate tick timestamps and source row order.
 
-Signal generation reads `ranges.csv` (default `$DLF_DATA_ROOT/ranges.csv`) and computes the inclusive UTC window from midnight on the first zone date through `23:59:59.999999` on the last zone date, including intervening dates. Pass `--zones path.csv` to select another file under the configured data root. The runner reports the zone path, active-zone count, and date window. Its full signal use case is still incomplete, so it does not yet write signal artifacts or a signal manifest.
+For order and position evaluation, supply these Parquet inputs as applicable:
 
-Order generation accepts `--manifest path.json` or reads the latest signal manifest. Position management accepts the same override or reads the latest order manifest. Manifests are archived under `data/strategy-v1/manifests/<stage>/<UTC timestamp>-<id>.json`; each stage also atomically updates `data/strategy-v1/manifests/<stage>/latest.json`. A completed manifest records the consumed predecessor, next-stage manifest path, result contract, input files, and named output artifacts. Signal output names are `signals`, `state`, and `rejections`; position output names are `positions`, `realized_results`, and `state`. Position artifacts are written under `data/strategy-v1/artifacts/position_management/<run_id>/`. On success, the runner prints the consumed manifest, every generated file name and path, the new manifest path, its latest pointer, and the next stage's manifest path; JSON output includes these paths with the result. `xauusd-validate-config [--config path.json]` validates config or prints defaults. Position management does not submit broker orders. Snapshot ingress, signal/order use cases, and full replay remain incomplete. Native compilation requires MetaEditor and the platform Trade include; Python commands do not establish native compilation.
+| Descriptor field | Content |
+| --- | --- |
+| `account_and_costs` | One `RecordedRiskTerms` row indexed at `as_of`, with USD equity, free margin, recorded per-lot risk/cost/margin, size bounds, and protection distance. |
+| `broker_calendar` | One UTC ns `date` row for the applicable market close with `session_id` and `broker_open`. |
+| `execution_events` | Up to one recorded or explicitly simulated lifecycle event per snapshot, in `StrategyExecutionEvents` format. Events supply submission, rejection, fill and net PnL inputs. A LIMIT rejection must carry the original intent's signal ID in the optional event column `intent_signal_id`. |
+| `realized_history` | First snapshot only. Supply UTC ns `date` and `net_pnl_usd` with earlier outcomes, or a typed empty history when there are no prior trades. If already in a loss streak, also supply `consecutive_budget_basis_usd` from the last reset. |
+
+Replay writes all stage manifests, including source hashes, decisions and exact output paths, under `data/strategy-v1/` by default. It reports unique signals by arrival cycle, order intents, realized trades and net PnL. It evaluates snapshots and consumes the supplied execution events. A single end-of-day snapshot can generate historical signals but evaluates orders only at that snapshot time. To evaluate more instants, supply chronological snapshots at those instants. For live or native parity evidence, use MetaEditor and matched market, broker and event traces.
+
+To inspect stages individually, run `xauusd-strategy bootstrap data/replay/initial.json`, then `xauusd-generate-signals`, `xauusd-generate-orders`, and `xauusd-manage-position --format json`. Each stage defaults to the relevant predecessor pointer. Use `--manifest` for a specific archived predecessor and `--data-dir` consistently on all commands to isolate output. `xauusd-validate-config [--config path.json]` validates settings independently.
 
 ## Search and skills
 

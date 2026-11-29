@@ -4,6 +4,7 @@ import MetaTrader5 as mt5
 from br_py_log_n_profile import log_exception, profile_it
 
 from br_pre_commit import pandera_validate
+from config import app_config
 from domain.schemas import tick
 from helper.date_utils import time_range, yesterday
 from helper.importer import pt
@@ -29,6 +30,7 @@ async def get_ticks(
     ticks = tick.Tick.from_ndarray(
         raw,
         symbol=symbol,
+        broker=app_config.default_broker,
     )
     return ticks
 

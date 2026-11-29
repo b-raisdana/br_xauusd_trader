@@ -75,6 +75,7 @@ class PositionEvent(BaseModel):
     event_id: str = Field(min_length=1)
     kind: Literal[
         "limit_submitted",
+        "limit_rejected",
         "limit_canceled",
         "filled",
         "close_requested",
@@ -83,6 +84,7 @@ class PositionEvent(BaseModel):
         "closed",
     ]
     event_time: datetime
+    intent_signal_id: str | None = Field(default=None, min_length=1)
     order_id: str | None = None
     position_id: str | None = None
     direction: Literal["buy", "sell"] | None = None
@@ -102,6 +104,8 @@ class PositionEvent(BaseModel):
     def validate_event(self) -> PositionEvent:
         if not _is_utc(self.event_time):
             raise ValueError("event_time must be UTC-aware")
+        if self.kind == "limit_rejected" and self.intent_signal_id is None:
+            raise ValueError("LIMIT rejection requires the signal ID of the submitted intent")
         if self.kind == "limit_submitted" and any(
             value is None
             for value in (self.order_id, self.direction, self.entry_reference, self.stop_loss, self.take_profit)
@@ -153,6 +157,11 @@ def apply_position_event(state: PositionState, event: PositionEvent) -> Position
     if state.last_event_id == event.event_id:
         return PositionTransition(state=state)
 
+    if event.kind == "limit_rejected":
+        if state.status != PositionStatus.FLAT:
+            raise ValueError("LIMIT rejection requires a flat position state")
+        return PositionTransition(state=state.model_copy(update={"last_event_id": event.event_id}))
+
     if event.kind == "limit_submitted":
         if state.status != PositionStatus.FLAT:
             raise ValueError("a second order cannot be submitted while an order or position is active")
@@ -195,12 +204,12 @@ def apply_position_event(state: PositionState, event: PositionEvent) -> Position
         return PositionTransition(state=next_state)
 
     if event.kind == "close_requested":
-        _require_matching(state, event, PositionStatus.OPEN)
+        _require_matching(state, event, {PositionStatus.OPEN, PositionStatus.CLOSE_RETRY_REQUIRED})
         return PositionTransition(
             state=state.model_copy(
                 update={
                     "status": PositionStatus.CLOSE_REQUESTED,
-                    "close_reason": event.close_reason,
+                    "close_reason": event.close_reason or state.close_reason,
                     "last_event_id": event.event_id,
                 },
             ),

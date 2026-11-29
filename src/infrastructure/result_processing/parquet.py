@@ -9,8 +9,8 @@ from enum import IntEnum
 from pathlib import Path
 
 import pandas as pd
-
 from application.xauusd_trading_strategy_1_vector.domain.schema import PullbackFeedback
+
 from br_pre_commit import pandera_validate
 from domain.xau_usd.enums import XauDirection, XauSignalFamily
 from domain.xau_usd.models import XauPullbackWindowState, XauSignalCandidate, XauZone

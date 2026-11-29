@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from application.xauusd_trading_strategy_1_vector.config.core_vectors import core_vectors  # noqa: E402
 from application.xauusd_trading_strategy_1_vector.config.strategy_config import strategy_config  # noqa: E402
 from application.xauusd_trading_strategy_1_vector.the_strategy import VectorizedXauUsdStrategy  # noqa: E402
+
 from config import app_config  # noqa: E402
 from domain.xau_usd.models import XauZone  # noqa: E402
 

@@ -4,21 +4,28 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
-from datetime import UTC
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
+from pandera.errors import SchemaError, SchemaErrors
 from pydantic import ValidationError
 
-from application.use_cases.strategy_v1.contracts import OrderResult, PositionResult
-from application.use_cases.strategy_v1.manifests import ManifestStage, StageManifest, stage_manifest
+from application.use_cases.strategy_v1.contracts import OrderResult, PositionResult, SignalResult, StrategyContext
+from application.use_cases.strategy_v1.ingress import StrategySnapshotIngress
+from application.use_cases.strategy_v1.manifests import (
+    InputFile,
+    ManifestStage,
+    StageManifest,
+    StageResult,
+    stage_manifest,
+)
 from application.use_cases.strategy_v1.position_service import PositionStageService
+from application.use_cases.strategy_v1.stages import OrderStageService, SignalStageService
 from config.config import app_config
 from domain.xau_usd.strategy_v1.config import StrategyV1Config
 from infrastructure.strategy_v1.artifact_store import ParquetArtifactStore
 from infrastructure.strategy_v1.manifest_store import StageManifestStore
-from infrastructure.strategy_v1.zone_source import CsvZoneSource
+from infrastructure.strategy_v1.replay_input import ReplayInput, load_context
 from presentation.strategy_v1.views import position_result_report
 
 
@@ -43,18 +50,11 @@ def _parser(prog: str = "xauusd-strategy") -> argparse.ArgumentParser:
     validate.add_argument("--config", type=Path, help="JSON config path; defaults to validated project values")
 
     signals = commands.add_parser("generate-signals", help="run the signal-generation stage")
-    signals.add_argument(
-        "--data-dir",
-        type=Path,
-        default=(app_config.path_of_data / "strategy-v1").resolve(),
-        help="strategy data root (default: DLF_DATA_ROOT/strategy-v1; DLF_DATA_ROOT defaults to project data/)",
-    )
-    signals.add_argument(
-        "--zones",
-        type=Path,
-        default=app_config.path_of_data / "ranges.csv",
-        help="zone CSV (default: DLF_DATA_ROOT/ranges.csv)",
-    )
+    add_stage_arguments(signals)
+    for name in ("bootstrap", "replay"):
+        command = commands.add_parser(name)
+        command.add_argument("--data-dir", type=Path, default=(app_config.path_of_data / "strategy-v1").resolve())
+        command.add_argument("inputs", type=Path, nargs=1 if name == "bootstrap" else "+")
     orders = commands.add_parser("generate-orders", help="run the order-generation stage")
     add_stage_arguments(orders)
     position = commands.add_parser("manage-position", help="run position and order management")
@@ -79,33 +79,30 @@ def main(argv: Sequence[str] | None = None, *, prog: str = "xauusd-strategy") ->
             print(config.model_dump_json(indent=2))
             return 0
 
-        if args.command == "generate-signals":
-            zones_path = args.zones.resolve()
-            configured_data_root = app_config.path_of_data.resolve()
-            if not zones_path.is_relative_to(configured_data_root):
-                raise ValueError(f"zone CSV must be under the configured data root: {zones_path}")
-            zones = CsvZoneSource().load_zones(zones_path)
-            zone_dates = zones.index.get_level_values("date")
-            first_day = zone_dates.min().normalize()
-            last_day = zone_dates.max().normalize()
-            start = first_day.to_pydatetime().replace(tzinfo=UTC)
-            end = (last_day + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1)).to_pydatetime()
-            print(f"Zone file: {zones_path}")
-            print(f"Active zones: {len(zones)}")
-            print(f"Zone date span (UTC, inclusive): {start.isoformat()} .. {end.isoformat()}")
-            print(f"Calendar days: {(last_day - first_day).days + 1}")
-            parser.error(
-                "full signal-generation use case is not implemented; "
-                "no signal artifacts or output manifest were written",
-            )
-        if args.command == "generate-orders":
-            store = StageManifestStore(_configured_strategy_data_root(args.data_dir))
-            previous_path, _ = _previous_manifest(store, args.manifest, ("signal_generation",))
-            print(f"Manifest used: {previous_path}")
-            parser.error("order-generation use case and snapshot orchestration are not implemented yet")
-
         data_root = _configured_strategy_data_root(args.data_dir)
         manifest_store = StageManifestStore(data_root)
+        artifact_store = ParquetArtifactStore(data_root / "artifacts")
+
+        if args.command in {"bootstrap", "replay"}:
+            _run_replay(args.inputs, manifest_store, artifact_store, replay=args.command == "replay")
+            return 0
+
+        if args.command == "generate-signals":
+            previous_path, previous = _previous_manifest(manifest_store, args.manifest, ("strategy_context",))
+            if not isinstance(previous.result, StrategyContext):
+                raise ValueError("Signal generation requires a strategy context")
+            signals = SignalStageService(artifact_store).execute(previous.result)
+            _write_result(manifest_store, signals, previous_path, "order_generation", previous.input_files)
+            return 0
+
+        if args.command == "generate-orders":
+            previous_path, previous = _previous_manifest(manifest_store, args.manifest, ("signal_generation",))
+            if not isinstance(previous.result, SignalResult):
+                raise ValueError("Order generation requires a signal result")
+            orders = OrderStageService(artifact_store).execute(previous.result)
+            _write_result(manifest_store, orders, previous_path, "position_management")
+            return 0
+
         previous_path, previous_manifest = _previous_manifest(
             manifest_store,
             args.manifest,
@@ -114,8 +111,6 @@ def main(argv: Sequence[str] | None = None, *, prog: str = "xauusd-strategy") ->
         if not isinstance(previous_manifest.result, OrderResult):
             raise ValueError("the previous order-generation manifest must contain an OrderResult")
         incoming = previous_manifest.result
-        artifact_root = data_root / "artifacts" / "position_management" / incoming.run_id
-        artifact_store = ParquetArtifactStore(artifact_root)
         result = PositionStageService(artifact_store).execute(incoming)
         output_manifest = stage_manifest(
             result,
@@ -130,9 +125,89 @@ def main(argv: Sequence[str] | None = None, *, prog: str = "xauusd-strategy") ->
             print(_format_summary(summary))
             print(position_result_report(result))
         return 0
-    except (OSError, ValidationError, ValueError) as error:
+    except (OSError, ValidationError, ValueError, SchemaError, SchemaErrors) as error:
         parser.error(str(error))
     return 2
+
+
+def _run_replay(
+    inputs: Sequence[Path],
+    manifests: StageManifestStore,
+    artifacts: ParquetArtifactStore,
+    *,
+    replay: bool,
+) -> None:
+    previous: PositionResult | None = None
+    previous_path: Path | None = None
+    data_root = app_config.path_of_data.resolve()
+    incoming: StrategyContext | PositionResult
+    context_path: Path | None
+    totals = {"signals": 0, "order_intents": 0, "realized_trades": 0, "net_pnl_usd": 0.0}
+    for item in inputs:
+        path = item.resolve()
+        descriptor = manifests.input_file_reference("snapshot", path)
+        description = ReplayInput.model_validate_json(path.read_text(encoding="utf-8"))
+        zones = manifests.input_file_reference("zones", path.parent / description.zones)
+        sources = (
+            descriptor,
+            zones,
+            *(
+                manifests.input_file_reference(name, path.parent / source)
+                for name in (
+                    "ticks",
+                    "candles_m5",
+                    "candles_m15",
+                    "account_and_costs",
+                    "broker_calendar",
+                    "execution_events",
+                    "realized_history",
+                )
+                if (source := getattr(description, name)) is not None
+            ),
+        )
+        context = load_context(path, artifacts, data_root, previous)
+        if previous is None:
+            incoming = context
+            context_path = _write_result(manifests, context, None, "signal_generation", sources)
+        else:
+            incoming = StrategySnapshotIngress().append_snapshot(previous, context.snapshot)
+            context_path = previous_path
+        if replay:
+            signals = SignalStageService(artifacts).execute(incoming)
+            signal_path = _write_result(manifests, signals, context_path, "order_generation", sources)
+            orders = OrderStageService(artifacts).execute(signals)
+            order_path = _write_result(manifests, orders, signal_path, "position_management")
+            previous = PositionStageService(artifacts).execute(orders)
+            previous_path = _write_result(manifests, previous, order_path, "signal_generation")
+            signal_frame = artifacts.read_frame(signals.signals)
+            since = signals.snapshot.previous_as_of
+            totals["signals"] += len(signal_frame) if since is None else int((signal_frame.index > since).sum())
+            totals["order_intents"] += orders.orders.row_count
+            totals["realized_trades"] += previous.realized_results.row_count
+            if previous.realized_results.row_count:
+                totals["net_pnl_usd"] += float(artifacts.read_frame(previous.realized_results)["net_pnl_usd"].sum())
+    if replay:
+        print(json.dumps(totals, indent=2))
+
+
+def _write_result(
+    store: StageManifestStore,
+    result: StageResult,
+    previous: Path | None,
+    next_stage: ManifestStage,
+    sources: tuple[InputFile, ...] = (),
+) -> Path:
+    manifest = stage_manifest(
+        result,
+        previous_manifest=previous,
+        next_manifest=store.latest_path(next_stage).resolve(),
+        input_files=sources,
+    )
+    written, _ = store.write(manifest)
+    print(f"{manifest.stage}: {written}")
+    for item in manifest.generated_files:
+        print(f"  {item.name}: {item.artifact.path} ({item.artifact.row_count} rows)")
+    return written
 
 
 def _previous_manifest(

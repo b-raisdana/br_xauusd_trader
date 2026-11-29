@@ -81,6 +81,7 @@ class LatestManifestPointer(BaseModel):
 
 
 def stage_result_files(result: StageResult) -> tuple[ManifestStage, tuple[GeneratedFile, ...]]:
+    stage: ManifestStage
     if isinstance(result, StrategyContext):
         stage, references = "strategy_context", {}
     elif isinstance(result, SignalResult):
@@ -118,7 +119,7 @@ def stage_result_files(result: StageResult) -> tuple[ManifestStage, tuple[Genera
 
 def stage_result_artifacts(result: StageResult) -> tuple[ArtifactReference, ...]:
     snapshot = result.snapshot
-    snapshot_artifacts = (
+    snapshot_artifacts: tuple[ArtifactReference, ...] = (
         snapshot.ticks,
         snapshot.candles_m5,
         snapshot.candles_m15,
@@ -127,6 +128,8 @@ def stage_result_artifacts(result: StageResult) -> tuple[ArtifactReference, ...]
         snapshot.broker_calendar,
         snapshot.execution_events,
     )
+    if snapshot.realized_history is not None:
+        snapshot_artifacts: tuple[ArtifactReference, ...] = (*snapshot_artifacts, snapshot.realized_history)
     if isinstance(result, StrategyContext):
         return (*snapshot_artifacts, result.state)
     if isinstance(result, SignalResult):

@@ -118,6 +118,12 @@ def test_close_rejected_or_unknown_stays_single_position_and_retries_on_new_even
     assert retried.state.status == PositionStatus.CLOSE_RETRY_REQUIRED
     assert retried.state.close_retry_count == 1
     assert request_close_retry(retried.state).action == "retry_close"
+    requested_again = apply_position_event(
+        retried.state,
+        _event("req-2", "close_requested", order_id="order-1", position_id="position-1"),
+    )
+    assert requested_again.state.status == PositionStatus.CLOSE_REQUESTED
+    assert requested_again.state.close_retry_count == 1
     with pytest.raises(ValueError, match="second order"):
         apply_position_event(
             retried.state,

@@ -88,6 +88,7 @@ class StrategyExecutionEvents(Timeseries):
     kind: pt.Series[str] = pa.Field(
         isin=[
             "limit_submitted",
+            "limit_rejected",
             "limit_canceled",
             "filled",
             "close_requested",
@@ -96,6 +97,7 @@ class StrategyExecutionEvents(Timeseries):
             "closed",
         ],
     )
+    intent_signal_id: pt.Series[str] | None = pa.Field(nullable=True)
     order_id: pt.Series[str] = pa.Field(nullable=True)
     position_id: pt.Series[str] = pa.Field(nullable=True)
     direction: pt.Series[str] = pa.Field(nullable=True, isin=["buy", "sell"])

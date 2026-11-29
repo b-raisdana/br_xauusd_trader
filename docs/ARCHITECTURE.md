@@ -7,6 +7,8 @@
 - **Infrastructure** (`src/infrastructure/`) implements MT5 market-data access, zone and account snapshots, native risk calculations, artifact persistence, broker execution, and execution-event ingestion. Adapters translate external schemas into application contracts; they do not decide signals or risk.
 - **Presentation** (`src/presentation/`) owns user-facing CLI runners, report/view builders, and input/output formatting. CLI entry points compose application use cases with infrastructure adapters; presentation contains no strategy calculations or adapter implementation.
 
+The v1 flow follows inward dependencies: presentation composes application and infrastructure; infrastructure implements application ports and may use application contracts; application coordinates domain policies; domain has no dependency on application, infrastructure, presentation, runtime config, or adapter code. Shared DataFrame schemas remain under `src/domain/schemas/` to match the active strategy contract. Position-state frame mapping is an application contract used by both replay input and the position use case, not by importing a concrete use case into infrastructure. The older `src/domain/ohlcv/` and generic tick schema still read global config/helpers, and `src/infrastructure/result_processing/` imports a removed strategy package; these are outside the v1 flow and tracked in [the legacy DDD migration TODO](todo/ddd-legacy-migration.md).
+
 ## SOA stage contracts
 
 ```text
@@ -21,7 +23,7 @@ Large frames cross service boundaries as immutable `ArtifactReference` values co
 
 ## Current implementation boundary
 
-The v1 domain contains configuration validation, UTC closed-candle filtering, M15 trend, RSI/DEMA MACD confirmation, unique zone membership, net-loss budget calculations, cost stress estimation, volume sizing, DST-aware SL distance, and LIMIT/SL/TP price preparation. Application stage contracts and the position use case are under `src/application/use_cases/strategy_v1/`; manifest and artifact stores are under `src/infrastructure/strategy_v1/`. Presentation exposes separate signal, order, and position runners plus config validation and result views. Signal generation reads the zone CSV and derives its inclusive date window but does not yet generate signals. Position management consumes the latest order manifest and writes a chained position manifest with named output paths. Signal/order use cases, snapshot ingress, execution-event ingestion, full replay, and full-strategy report views remain incomplete; the available commands are documented in `RUNBOOK.md`.
+Python replay connects the three stages to a chronological sequence of immutable snapshots. The signal stage evaluates closed candles and ordered ticks for reversals and pullbacks. The order stage uses the snapshot's risk terms and calendar to evaluate LIMIT and close intents. The position stage applies supplied lifecycle events and sends realized outcomes forward through snapshot ingress. Replay provenance and results are exposed as manifests and Parquet artifacts. The [Runbook](../RUNBOOK.md) lists the snapshot contract and commands.
 
 ## Integration points
 

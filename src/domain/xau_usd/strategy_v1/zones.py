@@ -17,6 +17,9 @@ def unique_zone_membership(prices: pd.Series, zones: pt.DataFrame[StrategyZoneRo
     )
     covering_count = candidate_positions.add(1).sub(upper_boundaries.searchsorted(prices, side="left"))
     unique_match = candidate_positions.ge(0) & covering_count.eq(1)
-    candidate_zone_ids = pd.Series(zones.index.get_level_values("zone_id")).reindex(pd.Index(candidate_positions))
+    # With one covering interval, the maximum upper edge among started intervals owns the price.
+    upper = zones["upper"].reset_index(drop=True)
+    maximum_owner = pd.Series(zones.index.get_level_values("zone_id")).where(upper.eq(upper.cummax())).ffill()
+    candidate_zone_ids = maximum_owner.reindex(pd.Index(candidate_positions))
     candidate_zone_ids.index = prices.index
     return candidate_zone_ids.where(unique_match)

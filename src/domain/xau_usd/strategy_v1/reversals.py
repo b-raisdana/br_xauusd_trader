@@ -50,20 +50,20 @@ def reversal_signal_candidates(
         raise ValueError("zone_id values must be unique within the signal day")
 
     timeframe_names = candles.index.get_level_values("timeframe").astype("string")
-    m5 = candles.loc[timeframe_names.eq(f"{config.m5_timeframe_minutes}min")]
-    m15 = candles.loc[timeframe_names.eq(f"{config.m15_timeframe_minutes}min")]
+    m5 = candles.loc[(timeframe_names == f"{config.m5_timeframe_minutes}min")]
+    m15 = candles.loc[(timeframe_names == f"{config.m15_timeframe_minutes}min")]
     if m5.empty or m15.empty:
         raise ValueError("signal calculation requires both M5 and M15 candles")
 
-    trend = m15_trend(m15[["high", "low"]], config)
+    trend = m15_trend(m15[["high", "low"]].set_axis(utc_times(m15.index)), config)
     m15_times = utc_times(trend.index)
     trend_by_close = pd.Series(
         trend["trend"].array,
         index=m15_times + pd.Timedelta(minutes=config.m15_timeframe_minutes),
     )
-    trend_at_tick = trend_by_close.reindex(current_times, method="ffill")
+    trend_at_tick = trend_by_close.loc[m15_times.normalize() == trading_day].reindex(current_times, method="ffill")
 
-    closes = m5["close"]
+    closes = m5["close"].set_axis(utc_times(m5.index)).set_axis(utc_times(m5.index))
     confirmations = indicator_confirmations(closes, config)
     m5_times = utc_times(confirmations.index)
     confirmation_by_close = confirmations.copy()
@@ -214,18 +214,32 @@ def _zone_exit_rows(
 def _combine_results(
     buys: pd.DataFrame,
     sells: pd.DataFrame,
+    pullback_buys: pd.DataFrame | None = None,
+    pullback_sells: pd.DataFrame | None = None,
 ) -> pt.DataFrame[SignalCandidateRows]:
     buy_rows = buys.assign(setup_type="reversal", direction="buy")
     sell_rows = sells.assign(setup_type="reversal", direction="sell")
-    candidates = pd.concat([buy_rows, sell_rows], ignore_index=True)
+    frames = [buy_rows, sell_rows]
+    if pullback_buys is not None and pullback_sells is not None:
+        frames.extend(
+            [
+                pullback_buys.assign(setup_type="pullback", direction="buy"),
+                pullback_sells.assign(setup_type="pullback", direction="sell"),
+            ]
+        )
+    candidates = pd.concat(frames, ignore_index=True).sort_values("confirmation_time", kind="stable")
     if candidates.empty:
         return _empty_signals()
 
-    candidate_count_at_time = candidates.groupby("confirmation_time", sort=False)["setup_id"].transform("size")
-    candidates = candidates.loc[candidate_count_at_time.eq(1)].copy()
+    # Ordered quotes can share a timestamp. Ambiguity is evaluated per quote.
+    decision_key = "tick_row" if "tick_row" in candidates else "confirmation_time"
+    candidate_count = candidates.groupby(decision_key, sort=False)["setup_id"].transform("size")
+    candidates = candidates.loc[candidate_count.eq(1)].sort_values(decision_key, kind="stable").copy()
     if candidates.empty:
         return _empty_signals()
-    candidates["signal_id"] = candidates["setup_id"] + "|" + candidates["confirmation_time"].astype("string")
+    candidates["signal_id"] = (
+        candidates["setup_id"] + "|" + candidates["setup_type"] + "|" + candidates["confirmation_time"].astype("string")
+    )
     candidates = candidates.set_index("confirmation_time").rename_axis("date")
     result = candidates[["signal_id", "setup_type", "direction", "zone_id", "entry_reference", "expires_at"]]
     result.index = result.index.astype("datetime64[ns, UTC]")
@@ -237,10 +251,10 @@ def _empty_signals() -> pt.DataFrame[SignalCandidateRows]:
     index = pd.DatetimeIndex([], tz="UTC", name="date").astype("datetime64[ns, UTC]")
     return pd.DataFrame(
         {
-            "signal_id": pd.Series([], dtype="object"),
-            "setup_type": pd.Series([], dtype="object"),
-            "direction": pd.Series([], dtype="object"),
-            "zone_id": pd.Series([], dtype="object"),
+            "signal_id": pd.Series([], dtype="str"),
+            "setup_type": pd.Series([], dtype="str"),
+            "direction": pd.Series([], dtype="str"),
+            "zone_id": pd.Series([], dtype="str"),
             "entry_reference": pd.Series([], dtype="float64"),
             "expires_at": pd.Series([], dtype="datetime64[ns, UTC]"),
         },

@@ -13,30 +13,15 @@ Implement the active signal, order, and position specifications as DDD domain po
 - Public OPO instrument/account cost information was inspected, but it does not establish this account's historical commission/swap/fee/slippage. The cost model and order sizing remain unapproved.
 - Tests tied to the removed pre-v1 package were deleted at the Leader's request; active tests under `tests/` cover current v1 foundations and the shared MT5 tick schema.
 
-## Signal stage
+## Python replay
 
-- **IN PROGRESS** — config, immutable contracts, MT5/zone adapters, M15 trend, `pandas-ta` RSI, DEMA Zero Lag MACD confirmations, UTC/Pandera checks, and closed-candle filtering exist.
-- **DONE:** The signal runner reads configured `ranges.csv` and derives the UTC interval from 00:00 on the first zone date through 23:59:59.999999 on the last zone date, including intervening days. It reports the source path, active-zone count, and inclusive interval.
-- Remaining: tick-driven reversal/pullback lifecycle, startup state, per-zone overlap edge use, strict confirmation/expiry ordering, concrete signal service, and real-tick replay.
-- Implement user-confirmed rules: exit outranks same-candle MACD; reversal cancels when a closed M5 bar is strictly more than $1 outside either zone boundary; unconfirmed pullback cancels on leaving the zone; only closed indicators are used; pullback return must occur in the five M5 bars after the breakout close (10:00 break permits return through the 10:25 candle, before 10:30); confirmation gets a separate five-M5 window; overlap interiors are ineligible.
-- Acceptance: deterministic boundary tests plus a replay over matching ticks, MT5 M5/M15 bars, and that date's zones; preserve hashes and output counts.
+- **DONE**: Wire signal, order and position services to stage CLI commands. Archive source hashes and artifacts with predecessor links. Run recorded snapshot streams in chronological order and aggregate signal, intent, trade and net PnL totals.
+- **DONE**: Evaluate tick and closed-candle signal windows, fixed LIMIT prices, risk terms, calendar cutoffs, and position state from recorded events. Carry realized PnL, outstanding order intent and consumed signal IDs across replay snapshots.
+- **DONE**: Cover UTC signal startup, stable ordering of duplicate-time quotes, the exclusive pullback return deadline, and the reversal exit-before-MACD rule with deterministic tests.
+- **DONE**: Verify that reverse entry waits for close confirmation and fresh risk. Block replacement LIMITs while a submission is unresolved. Track a late acceptance until broker cancellation is confirmed and accept a correlated rejection as resolution.
+- Supply a matched historic dataset with warm-up, reference M5/M15, all ticks in their stored order, validated calendar and dated broker risk/cost inputs. Evaluate at the decision and execution times, then compare the artifacts against a reference trace. Keep any simulated events and assumptions in the replay provenance.
+- Automate audited acquisition of broker symbol sessions, historical risk terms and execution events. Verify symbol stop/freeze distances, USD native profit/margin, and realized fees against account traces.
 
-## Order stage
+## MT5 parity
 
-- **IN PROGRESS** — target-zone/fallback TP, fixed LIMIT-band readiness, DST-aware session SL, net-loss budgets, consecutive-loss reset/consumption, OPO public cost stress, native MT5 risk calculator, volume-step rounding, and budget/margin gates exist.
-- Still require: account/symbol snapshot and native profit/margin were not obtainable on 2026-11-11 because MT5 returned `No IPC connection`; current-account execution costs and broker SL/TP constraints remain unverified. Fee/slippage history is absent; explicit stress estimates are not realized costs.
-- Remaining: concrete order service, stale LIMIT lifetime/cutoff orchestration, session/holiday calendar source, immutable risk audit artifact, and real-data order replay.
-- Consecutive-loss rule is resolved: each `PnL > -1 USD` resets the fixed budget to `max(40 USD, 2 * PerOrderRiskableMoney)`; losses `PnL <= -1 USD` consume it by absolute net amount, and gains do not offset the loss sum.
-
-## Position stage
-
-- Implement single-position lifecycle, LIMIT/fill/close events, protection, holding/session cutoffs, reverse-entry sequencing, net outcome recording, and retry state for rejected/unknown closes. The retry rule is confirmed; implementation remains open.
-- Resolve the broker symbol/holiday session schedule and event source. No parallel broker/account reads inside a stage; inputs arrive through the snapshot-ingress service.
-- Acceptance: deterministic lifecycle tests and ordered replay using actual ticks plus recorded or explicitly simulated execution events.
-
-## End-to-end and parity
-
-- **DONE:** Provide separate `generate-signals`, `generate-orders`, and `manage-position` runners plus `validate-config`. Completed-stage manifests archive result contracts, input files, named artifacts, predecessor and next-stage paths; latest pointers update atomically and validate the archived manifest hash. Order and position runners load the latest predecessor by default; the position runner writes a manifest and reports every file path. The data root is `DLF_DATA_ROOT/strategy-v1/` (project `data/strategy-v1/` by default).
-- Remaining: implement signal generation over the zone-date interval and produce its `signals`, `state`, and `rejections` artifacts/manifest; implement order generation from the latest signal manifest; complete snapshot ingress, replay CLI, and report views.
-- Run all three services in sequence on real data with a versioned config and captured provenance. Report sample, trade, costs, and uncertainty; a one-day sample does not establish profitability.
-- Native MT5 compilation, matched event traces, full field-level Python/EA parity, and live readiness are separate gates; do not claim them from Python replay.
+- Compile the EA in MetaEditor and compare the Python/EA output after each matched event. Report the first difference and use matched indicator warm-up and seed. Passing Python checks does not establish MT5 parity or live readiness.

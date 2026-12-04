@@ -33,4 +33,4 @@ For 2026-07-29, local `strategy-results/ticks.26-07-29.gxA2Pnh.parquet` contains
 
 ## Open work
 
-Full acceptance requires reference M5/M15 data with warm-up, time-aligned broker calendars and account/risk values, and a complete trace of execution events. The earlier native MT5 check returned `No IPC connection`. Native profit and margin, matched-history indicator parity, EA lifecycle parity, and live acceptance remain open. See [the v1 implementation tracker](todo/strategy-v1-implementation.md). Non-v1 legacy layering work is tracked in [the DDD migration TODO](todo/ddd-legacy-migration.md).
+Full acceptance requires reference M5/M15 data with warm-up, time-aligned broker calendars and account/risk values, and a complete trace of execution events. The earlier native MT5 check returned `No IPC connection`. Native profit and margin, matched-history indicator parity, EA lifecycle parity, and live acceptance remain open. See [the strategy implementation tracker](todo/strategy-implementation.md). Non-v1 legacy layering work is tracked in [the DDD migration TODO](todo/ddd-legacy-migration.md).

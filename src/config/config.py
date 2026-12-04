@@ -30,6 +30,17 @@ class Config(BaseConfig):
     default_symbol: str = "XAUUSD!"
     default_broker: str = "opofinance"
 
+    # MT5 terminal auto-launch / connection settings. `mt5_exe_path` empty means
+    # "use the bundled mt5/terminal64.exe under root_path". `mt5_init_timeout` bounds
+    # the launch/connect wait in milliseconds so initialize() never hangs. The
+    # password is excluded from model_dump so it is never written to config logs.
+    mt5_exe_path: str = ""
+    default_broker_login: int = Field(default=0, ge=0)
+    default_broker_password: str = Field(default="", exclude=True)
+    default_broker_server: str = ""
+    mt5_init_timeout: int = Field(default=60_000, gt=0)
+    mt5_is_portable: bool = False
+
     timeframe_shifter: dict[str, int] = {
         "structure": 0,
         "pattern": -1,

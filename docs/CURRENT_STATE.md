@@ -21,6 +21,8 @@ Implement `docs/TradingStrategy.v1.0.md` as three DDD/SOA services: signal, orde
 
 ## Verified data
 
+- `scripts/fetch_strategy_v1_signal_inputs.py` prepares one directory per enabled-zone date in a requested range, with full-UTC-day M5/M15 candles, the latest 27 completed prior M5 bars, session-window ticks for signal replay, and full-day ticks marked by `in_trade_window`. The run command and first-day signal check are in `RUNBOOK.md`; live MT5 fetching has not been run in this environment.
+
 For 2026-07-29, local `strategy-results/ticks.26-07-29.gxA2Pnh.parquet` contains 902,975 XAUUSD! / opofinance ticks from 01:00:00.729Z through 23:59:58.639Z. `ranges.csv` contains 12 normal zones for that date. The earlier MT5 read returned 276 M5 and 92 M15 candles; every Bid-derived OHLC field matched the local ticks exactly (1,472 of 1,472 fields; maximum delta 0). The v1 market calculations ran on those UTC ns MT5 frames: 90 eligible M15 rows (UP 43 / DOWN 35 / NONE 12), RSI ready on 262 M5 rows, and `pandas-ta` DEMA signal ready on 251 M5 rows. DEMA readiness differs from the fresh manual prototype because `pandas-ta` seeds EMA internally; matched-history Python/EA parity remains open. The saved candle artifact currently inspected contains M15 only, and the tick artifact has 1,512 repeated precise timestamps with differing quotes; the candidate replay must preserve their stored order. This snapshot alone cannot validate the full M5 signal lifecycle. The data is one broker-day and does not establish profitability.
 
 ## Verification

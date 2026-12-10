@@ -47,6 +47,29 @@ The repository checker uses only the standard library, checks navigation links, 
 
 From the repository root, activate the Python 3.12 strategy environment and set `$env:PYTHONPATH = "$PWD\src;$PWD"` for source execution. Alternatively install the project with `python -m pip install -e .` and use `xauusd-strategy` in place of `python -m presentation.cli.strategy_v1`.
 
+### Prepare daily MT5 inputs for signal checks
+
+Use the shared pandas environment and a configured, logged-in MT5 terminal. This read-only command fetches only dates with enabled zones in the selected range. Candles cover the full UTC day; M5 also includes the latest 27 completed bars before that day. `ticks.parquet` contains only ticks inside `[08:00 Europe/London, 17:00 America/New_York)`; both tick files store `in_trade_window`, `trade_window_start_utc`, and `trade_window_end_utc`. `ticks_full_day.parquet` retains every fetched daily tick, so its boolean distinguishes ticks inside and outside the window. The date-specific window is converted to UTC with IANA timezone rules. No orders are sent.
+
+```powershell
+& C:\Code\venv-shared-pandas\Scripts\Activate.ps1
+$env:PYTHONPATH = "$PWD\src;$PWD"
+$env:DLF_DATA_ROOT = "$PWD\data"
+python scripts/fetch_strategy_v1_signal_inputs.py --start-date 2026-07-29 --end-date 2026-08-28 --zones strategy-v1/replay-july29/ranges.csv --warmup-m5-candles 27
+```
+
+The output defaults to `data/strategy-v1/signal-inputs-20260729-20260828/`, with one `daily/YYYY-MM-DD/` directory per active zone date containing both tick files, full-day `m5.parquet` and `m15.parquet`, and `snapshot.json`. To run the first signal check for one date after fetching:
+
+```powershell
+$root = "$env:DLF_DATA_ROOT\strategy-v1\signal-inputs-20260729-20260828"
+$day = "2026-07-29"
+$run = "$root\outputs\$day"
+python -m presentation.cli.strategy_v1 bootstrap --data-dir $run "$root\daily\$day\snapshot.json"
+python -m presentation.cli.strategy_v1 generate-signals --data-dir $run
+```
+
+The fetch command requires Python MT5 terminal connectivity and historical data access; it does not prove EA parity. Verify the printed per-day counts and window, then inspect generated signal artifacts before proceeding to order-stage checks.
+
 ```powershell
 python -m pytest -q -n 0 tests/test_strategy_v1_candidates.py tests/test_strategy_v1_replay.py
 python -m presentation.cli.strategy_v1 replay data/replay/initial.json data/replay/next.json

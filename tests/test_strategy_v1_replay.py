@@ -10,8 +10,14 @@ from presentation.cli import strategy_v1
 
 @pytest.mark.integration
 @pytest.mark.slow
-@pytest.mark.parametrize("with_risk", [True, False])
-def test_replay_writes_chained_manifests(tmp_path: Path, monkeypatch, capsys, with_risk: bool) -> None:
+@pytest.mark.parametrize(("with_risk", "reference_matches"), [(True, True), (True, False), (False, True)])
+def test_replay_writes_chained_manifests(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+    with_risk: bool,
+    reference_matches: bool,
+) -> None:
     monkeypatch.setattr(strategy_v1, "app_config", type("Config", (), {"path_of_data": tmp_path})())
     times = pd.to_datetime(
         ["2026-07-29T09:54:00Z", "2026-07-29T09:55:00Z", "2026-07-29T10:00:00Z", "2026-07-29T10:25:00Z"],
@@ -118,8 +124,19 @@ def test_replay_writes_chained_manifests(tmp_path: Path, monkeypatch, capsys, wi
         fields = dict.fromkeys(StrategyExecutionEvents.to_schema().columns)
         fields.update(order_id="order", event_id=f"event-{sequence}", **event)
         event_path = tmp_path / f"event-{sequence}.parquet"
-        pd.DataFrame([fields], index=event_index).to_parquet(event_path)
-        next_descriptor = dict(descriptor, as_of=timestamp.isoformat(), execution_events=event_path.name)
+        event_frame = pd.DataFrame([fields], index=event_index)
+        event_frame.to_parquet(event_path)
+        reference_path = tmp_path / f"reference-{sequence}.parquet"
+        reference_frame = event_frame.copy()
+        if not reference_matches and sequence == 3:
+            reference_frame.loc[:, "fee_cost_usd"] = 0.25
+        reference_frame.to_parquet(reference_path)
+        next_descriptor = dict(
+            descriptor,
+            as_of=timestamp.isoformat(),
+            execution_events=event_path.name,
+            reference_execution_events=reference_path.name,
+        )
         next_descriptor.pop("realized_history")
         next_path = tmp_path / f"replay-{sequence}.json"
         next_path.write_text(json.dumps(next_descriptor))
@@ -131,6 +148,18 @@ def test_replay_writes_chained_manifests(tmp_path: Path, monkeypatch, capsys, wi
     assert summary["order_intents"] == int(with_risk)
     assert summary["realized_trades"] == int(with_risk)
     assert summary["net_pnl_usd"] == pytest.approx(3.5 if with_risk else 0.0)
+    provenance_path = Path(summary["provenance"])
+    provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    expected_comparison_status = "not_provided" if not with_risk else "mismatch" if not reference_matches else "partial"
+    assert provenance["reference_trace_comparison"]["status"] == expected_comparison_status
+    assert len(provenance["snapshots"]) == 1 + (3 if with_risk else 0)
+    first_snapshot = provenance["snapshots"][0]
+    assert first_snapshot["as_of"] == times[-1].isoformat()
+    assert first_snapshot["decision_artifacts"]["signals"]["sha256"]
+    assert first_snapshot["execution_artifacts"]["events"]["row_count"] == 0
+    assert first_snapshot["execution_artifacts"]["event_records"] == []
+    assert provenance["reference_trace_comparison"]["snapshots"][0]["status"] == "not_provided"
+    assert first_snapshot["cost_and_execution_assumptions"]["execution_events_mode"] == "unspecified"
     store = strategy_v1.StageManifestStore(tmp_path / "strategy-v1")
     signals, _ = store.latest("signal_generation")
     orders, order = store.latest("order_generation")
@@ -140,3 +169,16 @@ def test_replay_writes_chained_manifests(tmp_path: Path, monkeypatch, capsys, wi
     if not with_risk:
         risk_audit = next(file for file in order.generated_files if file.name == "risk_audit")
         assert pd.read_parquet(risk_audit.artifact.path)["reason"].tolist() == ["missing_or_stale_risk_snapshot"]
+    else:
+        first_event = provenance["snapshots"][1]["execution_artifacts"]["event_records"][0]
+        assert first_event["kind"] == "limit_submitted"
+        assert pd.Timestamp(first_event["date"]) == times[-1] + pd.Timedelta(seconds=1)
+        event_comparisons = provenance["reference_trace_comparison"]["snapshots"][1:]
+        event_expected_status = "matched" if reference_matches else "mismatch"
+        assert [item["status"] for item in event_comparisons] == [
+            "matched",
+            "matched",
+            event_expected_status,
+        ]
+        if not reference_matches:
+            assert event_comparisons[-1]["differences"] == [{"row": 0, "fields": ["fee_cost_usd"]}]

@@ -1,5 +1,6 @@
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 import pandas as pd
@@ -32,6 +33,8 @@ class ReplayInput(BaseModel):
     account_and_costs: Path | None = None
     broker_calendar: Path | None = None
     execution_events: Path | None = None
+    execution_events_mode: Literal["recorded", "simulated"] | None = None
+    reference_execution_events: Path | None = None
     realized_history: Path | None = None
     consecutive_budget_basis_usd: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     config: StrategyV1Config = StrategyV1Config()

@@ -6,7 +6,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+import pandas as pd
 from pandera.errors import SchemaError, SchemaErrors
 from pydantic import ValidationError
 
@@ -22,6 +24,7 @@ from application.use_cases.strategy_v1.manifests import (
 from application.use_cases.strategy_v1.position_service import PositionStageService
 from application.use_cases.strategy_v1.stages import OrderStageService, SignalStageService
 from config.config import app_config
+from domain.schemas.xau_usd.strategy_v1 import StrategyExecutionEvents
 from domain.xau_usd.strategy_v1.config import StrategyV1Config
 from infrastructure.strategy_v1.artifact_store import ParquetArtifactStore
 from infrastructure.strategy_v1.manifest_store import StageManifestStore
@@ -143,6 +146,13 @@ def _run_replay(
     incoming: StrategyContext | PositionResult
     context_path: Path | None
     totals = {"signals": 0, "order_intents": 0, "realized_trades": 0, "net_pnl_usd": 0.0}
+    provenance: dict[str, Any] = {
+        "provenance_version": "1.0",
+        "replay_id": uuid4().hex,
+        "mode": "replay" if replay else "bootstrap",
+        "snapshots": [],
+        "reference_trace_comparison": {"status": "not_provided", "snapshots": []},
+    }
     for item in inputs:
         path = item.resolve()
         descriptor = manifests.input_file_reference("snapshot", path)
@@ -160,6 +170,7 @@ def _run_replay(
                     "account_and_costs",
                     "broker_calendar",
                     "execution_events",
+                    "reference_execution_events",
                     "realized_history",
                 )
                 if (source := getattr(description, name)) is not None
@@ -179,6 +190,16 @@ def _run_replay(
             order_path = _write_result(manifests, orders, signal_path, "position_management")
             previous = PositionStageService(artifacts).execute(orders)
             previous_path = _write_result(manifests, previous, order_path, "signal_generation")
+            comparison = _compare_reference_events(
+                path.parent / description.reference_execution_events
+                if description.reference_execution_events is not None
+                else None,
+                artifacts.read_frame(context.snapshot.execution_events),
+                data_root,
+            )
+            provenance["reference_trace_comparison"]["snapshots"].append(
+                {"as_of": context.snapshot.as_of.isoformat(), **comparison}
+            )
             signal_frame = artifacts.read_frame(signals.signals)
             since = signals.snapshot.previous_as_of
             totals["signals"] += len(signal_frame) if since is None else int((signal_frame.index > since).sum())
@@ -186,8 +207,94 @@ def _run_replay(
             totals["realized_trades"] += previous.realized_results.row_count
             if previous.realized_results.row_count:
                 totals["net_pnl_usd"] += float(artifacts.read_frame(previous.realized_results)["net_pnl_usd"].sum())
+            provenance["snapshots"].append(
+                {
+                    "as_of": context.snapshot.as_of.isoformat(),
+                    "previous_as_of": context.snapshot.previous_as_of.isoformat()
+                    if context.snapshot.previous_as_of
+                    else None,
+                    "decision_artifacts": {
+                        "signals": signals.signals.model_dump(mode="json"),
+                        "order_intents": orders.orders.model_dump(mode="json"),
+                        "risk_audit": orders.risk_audit.model_dump(mode="json"),
+                        "signal_decisions": _artifact_records(artifacts, signals.signals),
+                        "order_decisions": _artifact_records(artifacts, orders.orders),
+                    },
+                    "execution_artifacts": {
+                        "events": context.snapshot.execution_events.model_dump(mode="json"),
+                        "positions": previous.positions.model_dump(mode="json"),
+                        "realized_results": previous.realized_results.model_dump(mode="json"),
+                        "event_records": _artifact_records(artifacts, context.snapshot.execution_events),
+                        "position_records": _artifact_records(artifacts, previous.positions),
+                        "realized_records": _artifact_records(artifacts, previous.realized_results),
+                    },
+                    "source_files": [item.model_dump(mode="json") for item in sources],
+                    "configuration": context.snapshot.config.model_dump(mode="json"),
+                    "cost_and_execution_assumptions": {
+                        "risk_terms_source": context.snapshot.account_and_costs.model_dump(mode="json"),
+                        "stress_slippage_points_per_execution": (
+                            context.snapshot.config.cost_stress_slippage_points_per_execution
+                        ),
+                        "average_spread_points_floor": context.snapshot.config.opo_xauusd_average_spread_points,
+                        "execution_events_mode": description.execution_events_mode or "unspecified",
+                    },
+                },
+            )
     if replay:
+        comparison_results = provenance["reference_trace_comparison"]["snapshots"]
+        statuses = {item["status"] for item in comparison_results}
+        provenance["reference_trace_comparison"]["status"] = (
+            "mismatch"
+            if "mismatch" in statuses
+            else "not_provided"
+            if statuses == {"not_provided"}
+            else "partial"
+            if "not_provided" in statuses
+            else "matched"
+        )
+        provenance["totals"] = totals
+        provenance_path = manifests.root.parent / "replay-provenance" / f"{provenance['replay_id']}.json"
+        provenance_path.parent.mkdir(parents=True, exist_ok=True)
+        provenance_path.write_text(json.dumps(provenance, indent=2, default=str) + "\n", encoding="utf-8")
+        totals["provenance"] = str(provenance_path.resolve())
         print(json.dumps(totals, indent=2))
+
+
+def _artifact_records(artifacts: ParquetArtifactStore, reference: Any) -> list[dict[str, Any]]:
+    frame = artifacts.read_frame(reference)
+    if frame.empty:
+        return []
+    return json.loads(frame.reset_index().to_json(orient="records", date_format="iso", double_precision=15))
+
+
+def _compare_reference_events(reference_path: Path | None, actual: pd.DataFrame, data_root: Path) -> dict[str, Any]:
+    if reference_path is None:
+        return {"status": "not_provided"}
+    resolved = reference_path.resolve()
+    if not resolved.is_relative_to(data_root):
+        raise ValueError(f"Reference execution trace must be under {data_root}: {resolved}")
+    expected = StrategyExecutionEvents.validate(pd.read_parquet(resolved), lazy=True)
+    actual_records = _frame_records(actual)
+    expected_records = _frame_records(expected)
+    differences = [
+        {"row": row, "fields": sorted(key for key in left.keys() | right.keys() if left.get(key) != right.get(key))}
+        for row, (left, right) in enumerate(zip(actual_records, expected_records, strict=False))
+        if left != right
+    ]
+    if len(actual_records) != len(expected_records):
+        differences.append({"row_count": {"actual": len(actual_records), "reference": len(expected_records)}})
+    return {
+        "status": "matched" if not differences else "mismatch",
+        "actual_event_count": len(actual_records),
+        "reference_event_count": len(expected_records),
+        "differences": differences,
+    }
+
+
+def _frame_records(frame: pd.DataFrame) -> list[dict[str, Any]]:
+    if frame.empty:
+        return []
+    return json.loads(frame.reset_index().to_json(orient="records", date_format="iso", double_precision=15))
 
 
 def _write_result(

@@ -58,12 +58,12 @@ $env:DLF_DATA_ROOT = "$PWD\data"
 python scripts/fetch_strategy_v1_signal_inputs.py --start-date 2026-07-29 --end-date 2026-08-28 --zones strategy-v1/replay-july29/ranges.csv --warmup-m5-candles 27
 ```
 
-The output defaults to `data/strategy-v1/signal-inputs-20260729-20260828/`, with one `daily/YYYY-MM-DD/` directory per active zone date containing both tick files, full-day `m5.parquet` and `m15.parquet`, and `snapshot.json`. To run the first signal check for one date after fetching:
+The output defaults to `data/strategy-v1/signal-inputs-20260729-20260828/`, with one `daily/YYYY-MM-DD/` directory per active zone date containing both tick files, full-day `m5.parquet` and `m15.parquet`, and `snapshot.json`. The command prints each output path immediately after writing it, then prints the complete path list when fetching finishes. To run the first signal check for one date after fetching:
 
 ```powershell
 $root = "$env:DLF_DATA_ROOT\strategy-v1\signal-inputs-20260729-20260828"
 $day = "2026-07-29"
-$run = "$root\outputs\$day"
+$run = "$env:DLF_DATA_ROOT\strategy-v1-signals-$day"
 python -m presentation.cli.strategy_v1 bootstrap --data-dir $run "$root\daily\$day\snapshot.json"
 python -m presentation.cli.strategy_v1 generate-signals --data-dir $run
 ```
@@ -89,6 +89,8 @@ For order and position evaluation, supply these Parquet inputs as applicable:
 | `realized_history` | First snapshot only. Supply UTC ns `date` and `net_pnl_usd` with earlier outcomes, or a typed empty history when there are no prior trades. If already in a loss streak, also supply `consecutive_budget_basis_usd` from the last reset. |
 
 Replay writes all stage manifests, including source hashes, decisions and exact output paths, under `data/strategy-v1/` by default. It also writes `data/strategy-v1/replay-provenance/<replay_id>.json` with per-snapshot decision/execution records and artifact references, source hashes, strategy configuration, cost assumptions, and event-level reference-trace comparison results. `reference_execution_events` compares lifecycle event rows; it does not compare signal/order decisions with EA output or establish full MT5 parity. The CLI reports unique signals by arrival cycle, order intents, realized trades, net PnL and provenance path. It evaluates snapshots and consumes supplied execution events. A single end-of-day snapshot can generate historical signals but evaluates orders only at that snapshot time. To evaluate more instants, supply chronological snapshots at those instants. For live or native parity evidence, use MetaEditor and matched market, broker and event traces.
+
+Generated Parquet artifact filenames use a UTC timestamp to millisecond precision, the schema type/version (for example, `signal-decisions.1`), and seven random alphanumeric characters; manifests and artifact references retain the full path and SHA-256. Existing artifact files are not renamed.
 
 To inspect stages individually, run `xauusd-strategy bootstrap data/replay/initial.json`, then `xauusd-generate-signals`, `xauusd-generate-orders`, and `xauusd-manage-position --format json`. Each stage defaults to the relevant predecessor pointer. Use `--manifest` for a specific archived predecessor and `--data-dir` consistently on all commands to isolate output. `xauusd-validate-config [--config path.json]` validates settings independently.
 

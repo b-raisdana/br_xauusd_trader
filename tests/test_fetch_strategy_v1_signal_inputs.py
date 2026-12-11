@@ -1,10 +1,16 @@
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 import pytest
 
 from domain.schemas.tick import Tick
-from scripts.fetch_strategy_v1_signal_inputs import mark_trade_window, session_window_utc, split_m5_warmup
+from scripts.fetch_strategy_v1_signal_inputs import (
+    mark_trade_window,
+    report_written,
+    session_window_utc,
+    split_m5_warmup,
+)
 
 
 @pytest.mark.parametrize(
@@ -83,3 +89,13 @@ def test_split_m5_warmup_fails_when_history_is_insufficient() -> None:
 
     with pytest.raises(ValueError, match="Need 1 completed M5 warm-up candles"):
         split_m5_warmup(pd.DataFrame({"close": [1.0, 2.0]}, index=index), date(2026, 7, 29), 1)
+
+
+def test_report_written_prints_and_records_the_resolved_output_path(tmp_path, capsys) -> None:
+    output = tmp_path / "ticks.parquet"
+    written: list[Path] = []
+
+    report_written(output, written)
+
+    assert written == [output.resolve()]
+    assert capsys.readouterr().out == f"WROTE {output.resolve()}\n"

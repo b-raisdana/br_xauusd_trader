@@ -57,6 +57,12 @@ def split_m5_warmup(
     return pd.concat([warmup, current]).sort_index()
 
 
+def report_written(path: Path, written_outputs: list[Path]) -> None:
+    resolved = path.resolve()
+    written_outputs.append(resolved)
+    print(f"WROTE {resolved}", flush=True)
+
+
 def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start-date", type=date.fromisoformat, default=DEFAULT_START)
@@ -108,9 +114,12 @@ async def _fetch(args: argparse.Namespace) -> None:
     if not output_root.is_relative_to(data_root):
         raise ValueError(f"Output directory must be under DLF_DATA_ROOT ({data_root}): {output_root}")
     output_root.mkdir(parents=True, exist_ok=True)
+    written_outputs: list[Path] = []
+
     copied_zones = output_root / "zones.csv"
     if zones_path != copied_zones:
         shutil.copy2(zones_path, copied_zones)
+        report_written(copied_zones, written_outputs)
 
     await initialize()
     if not await asyncio.to_thread(mt5.symbol_select, symbol, True):
@@ -134,10 +143,15 @@ async def _fetch(args: argparse.Namespace) -> None:
             m15_opens = m15.index.get_level_values("date")
             m15 = m15.loc[(m15_opens >= pd.Timestamp(day_start)) & (m15_opens < pd.Timestamp(day_end))].sort_index()
 
-            full_ticks.to_parquet(day_dir / "ticks_full_day.parquet", compression="zstd")
-            trading_ticks.to_parquet(day_dir / "ticks.parquet", compression="zstd")
-            m5.to_parquet(day_dir / "m5.parquet", compression="zstd")
-            m15.to_parquet(day_dir / "m15.parquet", compression="zstd")
+            output_files = (
+                (day_dir / "ticks_full_day.parquet", full_ticks),
+                (day_dir / "ticks.parquet", trading_ticks),
+                (day_dir / "m5.parquet", m5),
+                (day_dir / "m15.parquet", m15),
+            )
+            for output_path, frame in output_files:
+                frame.to_parquet(output_path, compression="zstd")
+                report_written(output_path, written_outputs)
 
             window_start, window_end = session_window_utc(day)
             snapshot = {
@@ -150,12 +164,17 @@ async def _fetch(args: argparse.Namespace) -> None:
                 "candles_m15": "m15.parquet",
                 "zones": "../../zones.csv",
             }
-            (day_dir / "snapshot.json").write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+            snapshot_path = day_dir / "snapshot.json"
+            snapshot_path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+            report_written(snapshot_path, written_outputs)
             print(
                 f"{day}: ticks={len(trading_ticks)} in-window/{len(full_ticks)} full-day, "
                 f"M5={len(m5)} ({args.warmup_m5_candles} warm-up), M15={len(m15)}, "
                 f"window=[{window_start.isoformat()},{window_end.isoformat()}) UTC"
             )
+        print("OUTPUT FILES", flush=True)
+        for output_path in written_outputs:
+            print(output_path, flush=True)
     finally:
         await asyncio.to_thread(mt5.shutdown)
 

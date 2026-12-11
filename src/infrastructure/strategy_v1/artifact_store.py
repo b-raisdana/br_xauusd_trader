@@ -1,6 +1,9 @@
+import re
+import secrets
+import string
+from datetime import UTC, datetime
 from hashlib import file_digest
 from pathlib import Path
-from uuid import uuid4
 
 import pandas as pd
 
@@ -32,10 +35,15 @@ class ParquetArtifactStore:
         if not schema_id.strip():
             raise ValueError("schema_id must not be empty")
         self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / f"{uuid4().hex}.parquet"
-        temporary_path = path.with_suffix(".parquet.tmp")
-        frame.to_parquet(temporary_path, engine="pyarrow", index=True, compression="zstd")
-        temporary_path.replace(path)
+        path = self._reserve_artifact_path(schema_id)
+        temporary_path = path.with_name(f"{path.name}.tmp")
+        try:
+            frame.to_parquet(temporary_path, engine="pyarrow", index=True, compression="zstd")
+            temporary_path.replace(path)
+        except Exception:
+            temporary_path.unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
+            raise
         return ArtifactReference(
             path=path,
             sha256=self._sha256(path),
@@ -44,6 +52,21 @@ class ParquetArtifactStore:
             index_names=tuple(frame.index.names),
             columns=tuple(frame.columns),
         )
+
+    def _reserve_artifact_path(self, schema_id: str) -> Path:
+        alphabet = string.ascii_letters + string.digits
+        schema_name = schema_id.removeprefix("strategy-v1.")
+        schema_name = re.sub(r"[^A-Za-z0-9._-]", "-", schema_name).strip("._-") or "artifact"
+        for _ in range(10):
+            timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")[:-3] + "Z"
+            suffix = "".join(secrets.choice(alphabet) for _ in range(7))
+            path = self.root / f"{timestamp}_{schema_name}_{suffix}.parquet"
+            try:
+                path.touch(exist_ok=False)
+            except FileExistsError:
+                continue
+            return path
+        raise FileExistsError("Could not reserve a unique timestamped artifact path after 10 attempts")
 
     @staticmethod
     def _sha256(path: Path) -> str:
